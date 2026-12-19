@@ -214,7 +214,7 @@ function registerCliContributors(hostServices: HostServices): void {
             ok: false,
             grade: "warn" as const,
             message: `tunnel reports status=${t.status}`,
-            hint: "Run `vibe tunnel kill --orphans` to clean up.",
+            hint: "Run `vibe kill --all` to clean up.",
           },
         ];
       } catch {
