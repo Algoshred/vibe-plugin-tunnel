@@ -16,6 +16,7 @@ import {
   type TunnelProviderCapabilities,
   type TunnelServiceRegistry,
   type TunnelSessionInfo,
+  type TunnelStatus,
 } from "./types.js";
 
 const LOG_SOURCE = "tunnel-manager";
@@ -29,6 +30,13 @@ export interface ProviderSnapshot {
 
 export interface TunnelDispatchOptions {
   provider?: string;
+}
+
+export interface StopTunnelResult {
+  confirmed: boolean;
+  status: TunnelStatus;
+  provider: string;
+  error?: string;
 }
 
 export class TunnelManager {
@@ -209,9 +217,79 @@ export class TunnelManager {
   async stopTunnel(
     id: string,
     opts: TunnelDispatchOptions = {},
-  ): Promise<void> {
-    const provider = await this.resolveProvider(opts.provider);
-    return provider.stop(id);
+  ): Promise<StopTunnelResult> {
+    const provider = await this.resolveProviderForTunnel(id, opts.provider);
+    await provider.stop(id);
+
+    // Confirm the provider actually stopped the tunnel rather than trusting
+    // a void return (BOFF-25831).
+    let after: TunnelInfo | null;
+    try {
+      after = await provider.getStatus(id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.log.warn(`stopTunnel: post-stop status check failed for ${id}`, {
+        provider: provider.name,
+        error: message,
+      });
+      return {
+        confirmed: false,
+        status: "stopping",
+        provider: provider.name,
+        error: `Failed to confirm tunnel ${id} stopped: ${message}`,
+      };
+    }
+
+    if (!after) {
+      return { confirmed: true, status: "stopped", provider: provider.name };
+    }
+    const confirmedDown =
+      (after.status === "stopped" || after.status === "error") &&
+      after.pid === undefined;
+    if (confirmedDown) {
+      return {
+        confirmed: true,
+        status: after.status,
+        provider: provider.name,
+      };
+    }
+    return {
+      confirmed: false,
+      status: after.status,
+      provider: provider.name,
+      error: `Tunnel ${id} did not confirm stop (status=${after.status})`,
+    };
+  }
+
+  private async resolveProviderForTunnel(
+    id: string,
+    explicitProvider?: string,
+  ): Promise<TunnelProvider> {
+    if (explicitProvider?.trim()) {
+      return this.resolveProvider(explicitProvider);
+    }
+    const defaultProvider = await this.resolveProvider();
+    try {
+      const owned = await defaultProvider.getStatus(id);
+      if (owned) return defaultProvider;
+    } catch {
+      // Fall through and check other registered providers.
+    }
+    for (const entry of this.listProviderEntries()) {
+      if (entry.pluginName === defaultProvider.name) continue;
+      const candidate = this.registry?.getProviderByName<TunnelProvider>(
+        "tunnel",
+        entry.pluginName,
+      );
+      if (!candidate) continue;
+      try {
+        const owned = await candidate.getStatus(id);
+        if (owned) return candidate;
+      } catch {
+        // Ignore per-provider errors during fan-out.
+      }
+    }
+    return defaultProvider;
   }
 
   async deleteTunnel(
