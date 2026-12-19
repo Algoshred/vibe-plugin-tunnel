@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * @vibecontrols/vibe-plugin-tunnel
  *
@@ -48,7 +49,22 @@ import { createTunnelManagerRoutes } from "./routes.js";
 import type { TunnelDoctorCheck, TunnelStatusSection } from "./types.js";
 
 const PLUGIN_NAME = "tunnel";
-const PLUGIN_VERSION = "0.1.0";
+function readPackageVersion(): string {
+  try {
+    const pkgPath = new URL("../package.json", import.meta.url);
+    const parsed = JSON.parse(readFileSync(pkgPath, "utf-8")) as {
+      version?: unknown;
+    };
+    if (typeof parsed.version === "string" && parsed.version.trim()) {
+      return parsed.version.trim();
+    }
+  } catch {
+    /* fallback below if package.json is unavailable */
+  }
+  return "0.0.0";
+}
+
+const PLUGIN_VERSION = readPackageVersion();
 
 /**
  * Plugin Contract v2 factory. Per-profile state (the TunnelManager
