@@ -149,9 +149,10 @@ function registerCliContributors(hostServices: HostServices): void {
           url?: string;
           status?: string;
         };
+        const status = t.status ?? "unknown";
+        if (status === "stopping") return "\x1b[33mstopping...\x1b[39m";
         const url = t.tunnelUrl ?? t.publicUrl ?? t.url;
         if (url) return `\x1b[32m${url}\x1b[39m`;
-        const status = t.status ?? "unknown";
         if (status === "active" || status === "running")
           return "\x1b[33mstarting...\x1b[39m";
         return "\x1b[2m(not running)\x1b[22m";

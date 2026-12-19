@@ -80,6 +80,7 @@ export function createTunnelManagerRoutes(manager: TunnelManager) {
               subdomain: body.subdomain,
               customDomain: body.customDomain,
               ttlSeconds: body.ttlSeconds,
+              expiresAt: body.expiresAt,
               metadata: body.metadata,
               controlPlanePayload: body.controlPlanePayload,
             });
@@ -103,6 +104,7 @@ export function createTunnelManagerRoutes(manager: TunnelManager) {
             subdomain: t.Optional(t.String()),
             customDomain: t.Optional(t.String()),
             ttlSeconds: t.Optional(t.Number()),
+            expiresAt: t.Optional(t.String()),
             metadata: t.Optional(t.Any()),
             controlPlanePayload: t.Optional(t.Any()),
           }),
@@ -161,8 +163,25 @@ export function createTunnelManagerRoutes(manager: TunnelManager) {
         "/:id/stop",
         async ({ params, body, set }) => {
           try {
-            await manager.stopTunnel(params.id, { provider: body?.provider });
-            return { success: true };
+            const result = await manager.stopTunnel(params.id, {
+              provider: body?.provider,
+            });
+            if (!result.confirmed) {
+              set.status = 500;
+              return {
+                success: false,
+                confirmed: false,
+                status: result.status,
+                provider: result.provider,
+                error: result.error ?? "Tunnel failed to confirm stop",
+              };
+            }
+            return {
+              success: true,
+              confirmed: true,
+              status: result.status,
+              provider: result.provider,
+            };
           } catch (err) {
             set.status = 500;
             return { error: "Failed to stop tunnel", details: String(err) };
